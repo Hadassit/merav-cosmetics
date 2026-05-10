@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams, useLocation } from 'react-router-dom'
 import { supabase } from '../lib/supabase'
 import Layout from '../components/Layout'
+import { BookUser } from 'lucide-react'
 
 export default function NewAppointment() {
   const navigate = useNavigate()
@@ -15,7 +16,7 @@ export default function NewAppointment() {
     phone: '',
     date: location.state?.date || new Date().toISOString().split('T')[0],
     time: '',
-    treatment_type_id: '',
+    treatment_ids: [],
     notes: '',
   })
   const [treatments, setTreatments] = useState([])
@@ -25,10 +26,14 @@ export default function NewAppointment() {
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
   const [editClientId, setEditClientId] = useState(null)
+  const [contactsSupported, setContactsSupported] = useState(false)
   const nameRef = useRef()
 
   useEffect(() => {
     loadData()
+    if ('contacts' in navigator && 'ContactsManager' in window) {
+      setContactsSupported(true)
+    }
   }, [])
 
   const loadData = async () => {
@@ -42,7 +47,7 @@ export default function NewAppointment() {
     if (isEditing) {
       const { data } = await supabase
         .from('appointments')
-        .select('*, clients(*)')
+        .select('*, clients(*), appointment_treatments(treatment_type_id)')
         .eq('id', editId)
         .single()
       if (data) {
@@ -52,7 +57,7 @@ export default function NewAppointment() {
           phone: data.clients?.phone || '',
           date: data.appointment_date,
           time: data.appointment_time?.slice(0, 5) || '',
-          treatment_type_id: data.treatment_type_id || '',
+          treatment_ids: data.appointment_treatments?.map(t => t.treatment_type_id) || [],
           notes: data.notes || '',
         })
       }
@@ -76,6 +81,30 @@ export default function NewAppointment() {
     setForm(f => ({ ...f, full_name: c.full_name, phone: c.phone || '' }))
     setEditClientId(c.id)
     setShowSugg(false)
+  }
+
+  const pickFromContacts = async () => {
+    try {
+      const contacts = await navigator.contacts.select(['name', 'tel'], { multiple: false })
+      if (contacts?.length) {
+        const contact = contacts[0]
+        const name = contact.name?.[0] || ''
+        const phone = contact.tel?.[0] || ''
+        setForm(f => ({ ...f, full_name: name, phone }))
+        setEditClientId(null)
+      }
+    } catch {
+      // user cancelled or permission denied
+    }
+  }
+
+  const toggleTreatment = (id) => {
+    setForm(f => ({
+      ...f,
+      treatment_ids: f.treatment_ids.includes(id)
+        ? f.treatment_ids.filter(t => t !== id)
+        : [...f.treatment_ids, id],
+    }))
   }
 
   const findOrCreateClient = async () => {
@@ -111,8 +140,8 @@ export default function NewAppointment() {
 
   const handleSubmit = async (e) => {
     e.preventDefault()
-    if (!form.full_name.trim() || !form.date || !form.time || !form.treatment_type_id) {
-      setError('נא למלא שם, תאריך, שעה וסוג טיפול')
+    if (!form.full_name.trim() || !form.date || !form.time || !form.treatment_ids.length) {
+      setError('נא למלא שם, תאריך, שעה וסוג טיפול אחד לפחות')
       return
     }
     setSaving(true)
@@ -121,16 +150,24 @@ export default function NewAppointment() {
       const clientId = await findOrCreateClient()
       const payload = {
         client_id: clientId,
-        treatment_type_id: form.treatment_type_id,
         appointment_date: form.date,
         appointment_time: form.time,
         notes: form.notes,
       }
+
+      let appointmentId = editId
       if (isEditing) {
         await supabase.from('appointments').update(payload).eq('id', editId)
+        await supabase.from('appointment_treatments').delete().eq('appointment_id', editId)
       } else {
-        await supabase.from('appointments').insert(payload)
+        const { data } = await supabase.from('appointments').insert(payload).select().single()
+        appointmentId = data.id
       }
+
+      await supabase.from('appointment_treatments').insert(
+        form.treatment_ids.map(tid => ({ appointment_id: appointmentId, treatment_type_id: tid }))
+      )
+
       navigate('/')
     } catch {
       setError('שגיאה בשמירת התור. נסי שוב.')
@@ -154,16 +191,28 @@ export default function NewAppointment() {
           <label className="block text-sm font-medium text-gray-700 mb-1.5">
             שם מלא <span className="text-primary">*</span>
           </label>
-          <input
-            ref={nameRef}
-            type="text"
-            value={form.full_name}
-            onChange={e => handleNameChange(e.target.value)}
-            onBlur={() => setTimeout(() => setShowSugg(false), 180)}
-            onFocus={() => form.full_name && handleNameChange(form.full_name)}
-            className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-            placeholder="שם הלקוחה"
-          />
+          <div className="flex gap-2">
+            <input
+              ref={nameRef}
+              type="text"
+              value={form.full_name}
+              onChange={e => handleNameChange(e.target.value)}
+              onBlur={() => setTimeout(() => setShowSugg(false), 180)}
+              onFocus={() => form.full_name && handleNameChange(form.full_name)}
+              className="flex-1 border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+              placeholder="שם הלקוחה"
+            />
+            {contactsSupported && (
+              <button
+                type="button"
+                onClick={pickFromContacts}
+                className="shrink-0 border border-gray-200 rounded-xl px-3 py-3 hover:bg-primary-50 hover:border-primary text-gray-400 hover:text-primary transition-colors"
+                title="בחרי מאנשי קשר"
+              >
+                <BookUser size={18} />
+              </button>
+            )}
+          </div>
           {showSugg && (
             <div className="absolute top-full right-0 left-0 bg-white border border-gray-200 rounded-xl shadow-lg z-30 overflow-hidden mt-1">
               {suggestions.map(c => (
@@ -220,28 +269,30 @@ export default function NewAppointment() {
           </div>
         </div>
 
-        {/* Treatment type */}
+        {/* Treatment types — multi-select pills */}
         <div>
-          <label className="block text-sm font-medium text-gray-700 mb-1.5">
+          <label className="block text-sm font-medium text-gray-700 mb-2">
             סוג טיפול <span className="text-primary">*</span>
           </label>
-          <div className="relative">
-            <select
-              value={form.treatment_type_id}
-              onChange={e => field('treatment_type_id', e.target.value)}
-              className="w-full border border-gray-200 rounded-xl px-4 py-3 text-sm focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary bg-white"
-            >
-              <option value="">בחרי סוג טיפול</option>
-              {treatments.map(t => (
-                <option key={t.id} value={t.id}>{t.name}</option>
-              ))}
-            </select>
-            {form.treatment_type_id && (
-              <div
-                className="absolute left-10 top-1/2 -translate-y-1/2 w-3 h-3 rounded-full"
-                style={{ backgroundColor: treatments.find(t => t.id === form.treatment_type_id)?.color }}
-              />
-            )}
+          <div className="flex flex-wrap gap-2">
+            {treatments.map(t => {
+              const selected = form.treatment_ids.includes(t.id)
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => toggleTreatment(t.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-sm font-medium transition-all border-2 ${
+                    selected
+                      ? 'text-white border-transparent shadow-sm'
+                      : 'bg-white text-gray-600 border-gray-200 hover:border-gray-300'
+                  }`}
+                  style={selected ? { backgroundColor: t.color, borderColor: t.color } : {}}
+                >
+                  {t.name}
+                </button>
+              )
+            })}
           </div>
         </div>
 

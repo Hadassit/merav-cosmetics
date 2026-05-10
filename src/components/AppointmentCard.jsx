@@ -5,11 +5,12 @@ import { he } from 'date-fns/locale'
 import { Pencil, Trash2, MessageCircle } from 'lucide-react'
 import { supabase } from '../lib/supabase'
 
-function buildWhatsAppMessage(clientName, dateStr, timeStr) {
+function buildWhatsAppMessage(clientName, dateStr, timeStr, treatmentNames) {
   const dateObj = parseISO(dateStr)
   const hebrewDate = format(dateObj, 'EEEE, d בMMMM yyyy', { locale: he })
   const time = timeStr?.slice(0, 5) || ''
-  const text = `היי ${clientName} 😊\nתזכורת לתור שלך אצל מירב עובדיה קוסמטיקה:\n📅 ${hebrewDate}\n🕐 שעה ${time}\n\nמחכה לך! 💄`
+  const treatments = treatmentNames?.length ? `\n💅 ${treatmentNames.join(', ')}` : ''
+  const text = `היי ${clientName} 😊\nתזכורת לתור שלך אצל מירב עובדיה קוסמטיקה:\n📅 ${hebrewDate}\n🕐 שעה ${time}${treatments}\n\nמחכה לך! 💄`
   return encodeURIComponent(text)
 }
 
@@ -17,10 +18,11 @@ export default function AppointmentCard({ appointment, onDelete, showDate = fals
   const navigate = useNavigate()
   const [deleting, setDeleting] = useState(false)
 
-  const { id, clients: client, treatment_types: treatment, appointment_time, appointment_date, notes } = appointment
+  const { id, clients: client, appointment_treatments, appointment_time, appointment_date, notes } = appointment
   const timeStr = appointment_time?.slice(0, 5)
   const clientName = client?.full_name || 'לקוחה'
   const phone = client?.phone?.replace(/\D/g, '') || ''
+  const treatmentNames = appointment_treatments?.map(at => at.treatment_types?.name).filter(Boolean) || []
 
   const handleDelete = async () => {
     if (!confirm(`למחוק את התור של ${clientName}?`)) return
@@ -31,7 +33,7 @@ export default function AppointmentCard({ appointment, onDelete, showDate = fals
   }
 
   const handleWhatsApp = () => {
-    const msg = buildWhatsAppMessage(clientName, appointment_date, appointment_time)
+    const msg = buildWhatsAppMessage(clientName, appointment_date, appointment_time, treatmentNames)
     const url = phone
       ? `https://wa.me/972${phone.replace(/^0/, '')}?text=${msg}`
       : `https://wa.me/?text=${msg}`
@@ -53,13 +55,18 @@ export default function AppointmentCard({ appointment, onDelete, showDate = fals
             </div>
           )}
 
-          {treatment && (
-            <span
-              className="inline-block text-xs font-medium px-2.5 py-0.5 rounded-full text-white mt-1.5"
-              style={{ backgroundColor: treatment.color }}
-            >
-              {treatment.name}
-            </span>
+          {appointment_treatments?.length > 0 && (
+            <div className="flex flex-wrap gap-1 mt-1.5">
+              {appointment_treatments.map(at => (
+                <span
+                  key={at.treatment_type_id}
+                  className="inline-block text-xs font-medium px-2.5 py-0.5 rounded-full text-white"
+                  style={{ backgroundColor: at.treatment_types?.color }}
+                >
+                  {at.treatment_types?.name}
+                </span>
+              ))}
+            </div>
           )}
 
           {notes ? (
@@ -72,7 +79,6 @@ export default function AppointmentCard({ appointment, onDelete, showDate = fals
         </div>
 
         <div className="flex flex-col gap-1.5 shrink-0">
-          {/* WhatsApp reminder */}
           <button
             onClick={handleWhatsApp}
             className="flex items-center gap-1 text-xs text-emerald-600 hover:text-emerald-700 font-medium px-2 py-1 rounded-lg hover:bg-emerald-50 transition-colors"

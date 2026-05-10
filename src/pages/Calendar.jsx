@@ -27,7 +27,7 @@ export default function Calendar() {
 
     const { data } = await supabase
       .from('appointments')
-      .select('*, clients(id, full_name, phone), treatment_types(id, name, color)')
+      .select('*, clients(id, full_name, phone), appointment_treatments(treatment_type_id, treatment_types(id, name, color))')
       .gte('appointment_date', start)
       .lte('appointment_date', end)
       .order('appointment_time')
@@ -113,7 +113,7 @@ export default function Calendar() {
                         <div
                           key={i}
                           className="w-1.5 h-1.5 rounded-full"
-                          style={{ backgroundColor: isSelected ? 'rgba(255,255,255,0.8)' : (apt.treatment_types?.color || '#b5507a') }}
+                          style={{ backgroundColor: isSelected ? 'rgba(255,255,255,0.8)' : (apt.appointment_treatments?.[0]?.treatment_types?.color || '#b5507a') }}
                         />
                       ))}
                     </div>

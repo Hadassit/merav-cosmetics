@@ -25,7 +25,7 @@ export default function ClientHistory() {
       supabase.from('clients').select('*').eq('id', id).single(),
       supabase
         .from('appointments')
-        .select('*, clients(id, full_name, phone), treatment_types(id, name, color)')
+        .select('*, clients(id, full_name, phone), appointment_treatments(treatment_type_id, treatment_types(id, name, color))')
         .eq('client_id', id)
         .order('appointment_date', { ascending: false })
         .order('appointment_time', { ascending: false }),
